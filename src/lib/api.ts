@@ -17,6 +17,16 @@ export function errorResponse(err: unknown): NextResponse {
   if (err instanceof Anthropic.RateLimitError) {
     return NextResponse.json({ error: "Rate limited by the Anthropic API. Wait a minute and retry." }, { status: 429 });
   }
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) {
+    return NextResponse.json(
+      {
+        error:
+          "Your Anthropic account has no API credits left. Add credits at console.anthropic.com → Settings → Billing (for the organization this key belongs to), then try again.",
+        code: "no_credits",
+      },
+      { status: 402 },
+    );
+  }
   if (err instanceof Anthropic.BadRequestError) {
     return NextResponse.json({ error: `Anthropic API rejected the request: ${err.message}` }, { status: 400 });
   }
