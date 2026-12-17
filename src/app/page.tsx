@@ -288,7 +288,7 @@ function ImportBox({ onJob }: { onJob: (job: Job) => void }) {
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       <p className="text-xs text-slate-500">
         Links on Greenhouse, Lever and Ashby are read through their APIs; other careers pages through their job-posting
-        markup, or by Claude when there is none (needs an API key). LinkedIn and Indeed block automated access, so paste
+        markup, or by Claude when there is none. LinkedIn and Indeed block automated access, so paste
         the description for those.
       </p>
     </form>

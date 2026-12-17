@@ -1,6 +1,15 @@
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+/**
+ * All AI work runs through the locally installed Claude Code CLI (`claude -p`),
+ * using the signed-in user's Claude subscription. No API key is needed.
+ *
+ * Each call runs headless with no tools, no MCP servers, no user/project settings
+ * and no saved session, and asks for structured output matching a JSON schema.
+ */
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
 import { truncate } from "./text";
 import {
@@ -13,53 +22,124 @@ import {
   type Resume,
 } from "./types";
 
-export const MODEL = "claude-opus-5-5";
+/** Model alias passed to `claude --model`. "opus" = latest Opus. Override with CLAUDE_MODEL. */
+export const MODEL = process.env.CLAUDE_MODEL || "opus";
+const CLAUDE_BIN = process.env.CLAUDE_BIN || "claude";
+const TIMEOUT_MS = 10 * 60_000;
 
-export class MissingKeyError extends Error {
-  constructor() {
-    super("No Anthropic API key. Add yours on the Profile page, or set ANTHROPIC_API_KEY on the server.");
+export class ClaudeError extends Error {
+  constructor(
+    message: string,
+    public code: "not_installed" | "not_logged_in" | "limit" | "failed" | "timeout",
+  ) {
+    super(message);
   }
-}
-
-/** Visitor's own key (from the x-anthropic-key header) wins; otherwise the server's key. */
-export function clientFor(req: Request): Anthropic {
-  const userKey = req.headers.get("x-anthropic-key")?.trim();
-  const apiKey = userKey || process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new MissingKeyError();
-  return new Anthropic({ apiKey, maxRetries: 2, timeout: 5 * 60_000 });
 }
 
 type Effort = "low" | "medium" | "high";
-type UserContent = Anthropic.Beta.BetaContentBlockParam[];
 
-async function structured<S extends z.ZodType>(
-  client: Anthropic,
-  schema: S,
-  opts: { system: string; content: UserContent; effort: Effort; maxTokens?: number },
-): Promise<z.infer<S>> {
-  const res = await client.beta.messages.parse({
-    model: MODEL,
-    max_tokens: opts.maxTokens ?? 16_000,
-    // If the model declines a request for policy reasons, the API retries it on its default fallback model.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    thinking: { type: "adaptive" },
-    output_config: { effort: opts.effort, format: betaZodOutputFormat(schema) },
-    system: opts.system,
-    messages: [{ role: "user", content: opts.content }],
-  });
-
-  if (res.stop_reason === "refusal") {
-    throw new Error("Claude declined this request. Try editing the job text or resume and run it again.");
-  }
-  if (res.stop_reason === "max_tokens") {
-    throw new Error("The response was cut off because it was too long. Try a shorter resume or job description.");
-  }
-  if (!res.parsed_output) throw new Error("Claude returned an unexpected format. Please try again.");
-  return res.parsed_output as z.infer<S>;
+interface CliResult {
+  is_error?: boolean;
+  subtype?: string;
+  result?: string;
+  structured_output?: unknown;
+  api_error_status?: number | null;
 }
 
-const text = (t: string): Anthropic.Beta.BetaTextBlockParam => ({ type: "text", text: t });
+function classify(text: string): ClaudeError {
+  const t = text.toLowerCase();
+  if (/not logged in|please run \/login|invalid api key|authentication|oauth token has expired|401/.test(t)) {
+    return new ClaudeError(
+      "Claude Code isn't signed in. Run `claude` in a terminal and sign in with your Claude account, then try again.",
+      "not_logged_in",
+    );
+  }
+  if (/usage limit|rate limit|limit reached|429|overloaded/.test(t)) {
+    return new ClaudeError(
+      `Your Claude plan's usage limit was reached. Wait for it to reset and try again. (${text.trim().slice(0, 200)})`,
+      "limit",
+    );
+  }
+  return new ClaudeError(`Claude Code failed: ${text.trim().slice(0, 400) || "no output"}`, "failed");
+}
+
+/** zod's JSON Schema without the `$schema` header, which the CLI's validator can't resolve. */
+function jsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+  return rest;
+}
+
+async function structured<S extends z.ZodType>(
+  schema: S,
+  opts: { system: string; prompt: string; effort: Effort },
+): Promise<z.infer<S>> {
+  // Run in an empty temp dir so no project CLAUDE.md or files are picked up.
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "jobfit-"));
+  const args = [
+    "-p",
+    "--output-format", "json",
+    "--json-schema", JSON.stringify(jsonSchema(schema)),
+    "--model", MODEL,
+    "--effort", opts.effort,
+    "--system-prompt", opts.system,
+    "--tools", "",
+    "--setting-sources", "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+  ];
+
+  // Drop API credentials from the environment so the CLI uses the subscription login.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+
+  try {
+    const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number | null }>(
+      (resolve, reject) => {
+        const child = spawn(CLAUDE_BIN, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+        let stdout = "";
+        let stderr = "";
+        const timer = setTimeout(() => {
+          child.kill("SIGTERM");
+          reject(new ClaudeError("Claude took too long to respond (10 min). Try again.", "timeout"));
+        }, TIMEOUT_MS);
+        child.stdout.on("data", (d) => (stdout += d));
+        child.stderr.on("data", (d) => (stderr += d));
+        child.on("error", (err: NodeJS.ErrnoException) => {
+          clearTimeout(timer);
+          reject(
+            err.code === "ENOENT"
+              ? new ClaudeError(
+                  "Claude Code isn't installed (the `claude` command wasn't found). Install it from https://claude.com/claude-code and sign in, or set CLAUDE_BIN to its path.",
+                  "not_installed",
+                )
+              : err,
+          );
+        });
+        child.on("close", (code) => {
+          clearTimeout(timer);
+          resolve({ stdout, stderr, code });
+        });
+        child.stdin.end(opts.prompt);
+      },
+    );
+
+    let out: CliResult;
+    try {
+      out = JSON.parse(stdout) as CliResult;
+    } catch {
+      throw classify(stderr || stdout || `exit code ${code}`);
+    }
+    if (out.is_error || out.subtype !== "success") throw classify(out.result ?? stderr ?? "");
+
+    const parsed = schema.safeParse(out.structured_output);
+    if (!parsed.success) throw new ClaudeError("Claude returned an unexpected format. Please try again.", "failed");
+    return parsed.data;
+  } finally {
+    rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
+}
 
 function jobBlock(job: Job): string {
   return [
@@ -83,23 +163,16 @@ const resumeBlock = (r: Resume) => `<resume>\n${JSON.stringify(r, null, 2)}\n</r
 const PARSE_SYSTEM = `You convert resumes into structured JSON.
 Copy facts exactly as written: names, titles, companies, dates, numbers, and bullet text.
 Do not add, infer, or embellish anything. Use an empty string or empty list when a field is not present.
-Put every distinct skill, tool, language and framework in "skills" as short items (e.g. "Flutter", "Dart", "CI/CD").`;
+Put every distinct skill, tool, language and framework in "skills" as short items (e.g. "Flutter", "Dart", "CI/CD").
+The text may come from a PDF, so columns can be interleaved: reassemble each section sensibly.
+PDF extraction can also garble ligatures and special characters (e.g. "Applica5on" for "Application", "Flu=er" for "Flutter", "eﬀort" for "effort"): repair these obvious artifacts, and nothing else.`;
 
-export async function parseResume(
-  client: Anthropic,
-  input: { text?: string; pdfBase64?: string },
-): Promise<Resume> {
-  const content: UserContent = [];
-  if (input.pdfBase64) {
-    content.push({
-      type: "document",
-      source: { type: "base64", media_type: "application/pdf", data: input.pdfBase64 },
-    });
-    content.push(text("Convert this resume to the JSON schema."));
-  } else {
-    content.push(text(`Convert this resume to the JSON schema.\n\n<resume_text>\n${truncate(input.text ?? "", 60_000)}\n</resume_text>`));
-  }
-  return structured(client, ResumeSchema, { system: PARSE_SYSTEM, content, effort: "low" });
+export async function parseResume(resumeText: string): Promise<Resume> {
+  return structured(ResumeSchema, {
+    system: PARSE_SYSTEM,
+    effort: "low",
+    prompt: `Convert this resume to the JSON schema.\n\n<resume_text>\n${truncate(resumeText, 60_000)}\n</resume_text>`,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -119,16 +192,11 @@ const ExtractedSchema = z.object({
   description: z.string(),
 });
 
-export async function extractJobFromPage(
-  client: Anthropic,
-  page: { url: string; title: string; text: string },
-): Promise<Job> {
-  const out = await structured(client, ExtractedSchema, {
+export async function extractJobFromPage(page: { url: string; title: string; text: string }): Promise<Job> {
+  const out = await structured(ExtractedSchema, {
     system: EXTRACT_SYSTEM,
     effort: "low",
-    content: [
-      text(`URL: ${page.url}\nPage title: ${page.title}\n\n<page_text>\n${truncate(page.text, 60_000)}\n</page_text>`),
-    ],
+    prompt: `URL: ${page.url}\nPage title: ${page.title}\n\n<page_text>\n${truncate(page.text, 60_000)}\n</page_text>`,
   });
   if (!out.found || !out.description.trim()) {
     throw new Error("Couldn't find a job posting on that page. Paste the description text instead.");
@@ -154,11 +222,11 @@ Judge fit honestly from the resume as written: don't credit skills the resume do
 Score: 85-100 strong match on required skills and seniority; 65-84 good with minor gaps; 40-64 partial; below 40 weak.
 For missingKeywords, list concrete skills, tools, certifications or domain terms from the job description that are absent from the resume, most important first. For each, say how to address it honestly: if related experience in the resume could be reworded to show it, say which; otherwise suggest what to learn.`;
 
-export async function analyzeFit(client: Anthropic, resume: Resume, job: Job): Promise<Analysis> {
-  return structured(client, AnalysisSchema, {
+export async function analyzeFit(resume: Resume, job: Job): Promise<Analysis> {
+  return structured(AnalysisSchema, {
     system: ANALYZE_SYSTEM,
     effort: "medium",
-    content: [text(`${resumeBlock(resume)}\n\n${jobBlock(job)}\n\nAnalyze the candidate's fit for this job.`)],
+    prompt: `${resumeBlock(resume)}\n\n${jobBlock(job)}\n\nAnalyze the candidate's fit for this job.`,
   });
 }
 
@@ -180,19 +248,13 @@ How to tailor:
 
 Cover letter: 3-4 short paragraphs, specific to the company and role, grounded in the candidate's real experience, confident and plain (no clichés like "I am writing to express my interest"). Do not include placeholders, a greeting line, or a sign-off; the app adds those.`;
 
-export async function generateApplication(
-  client: Anthropic,
-  resume: Resume,
-  job: Job,
-  extraInstructions?: string,
-): Promise<Generated> {
+export async function generateApplication(resume: Resume, job: Job, extraInstructions?: string): Promise<Generated> {
   const extra = extraInstructions?.trim()
     ? `\n\nAdditional instructions from the candidate (follow them unless they conflict with the hard rules):\n<instructions>\n${truncate(extraInstructions, 2_000)}\n</instructions>`
     : "";
-  return structured(client, GeneratedSchema, {
+  return structured(GeneratedSchema, {
     system: GENERATE_SYSTEM,
     effort: "high",
-    maxTokens: 32_000,
-    content: [text(`${resumeBlock(resume)}\n\n${jobBlock(job)}${extra}\n\nTailor the resume and write the cover letter for this job.`)],
+    prompt: `${resumeBlock(resume)}\n\n${jobBlock(job)}${extra}\n\nTailor the resume and write the cover letter for this job.`,
   });
 }

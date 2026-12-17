@@ -2,13 +2,11 @@
 import { useState } from "react";
 import { ResumePreview } from "@/components/ResumePreview";
 import { postForm } from "@/lib/client";
-import { useApiKey, useResume } from "@/lib/storage";
+import { useResume } from "@/lib/storage";
 import { ResumeSchema, type Resume } from "@/lib/types";
 
 export default function ProfilePage() {
   const [resume, setResume, loaded] = useResume();
-  const [apiKey, setApiKey] = useApiKey();
-  const [keyDraft, setKeyDraft] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,47 +47,15 @@ export default function ProfilePage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold tracking-tight">Profile</h1>
 
-      <section className="card space-y-3">
-        <h2 className="font-semibold">Anthropic API key</h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Resume parsing, fit analysis and resume generation use Claude. Get a key at{" "}
-          <a className="text-indigo-600 underline" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">
-            console.anthropic.com
-          </a>
-          . It is stored only in this browser and sent with each AI request. If this site&apos;s owner set a server key,
-          you can leave this empty.
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            className="input font-mono"
-            type="password"
-            autoComplete="off"
-            placeholder="sk-ant-…"
-            value={keyDraft ?? apiKey}
-            onChange={(e) => setKeyDraft(e.target.value)}
-          />
-          <button
-            className="btn-secondary shrink-0"
-            onClick={() => {
-              setApiKey((keyDraft ?? apiKey).trim());
-              setKeyDraft(null);
-            }}
-          >
-            Save key
-          </button>
-          {apiKey ? (
-            <button className="btn-secondary shrink-0" onClick={() => setApiKey("")}>
-              Remove
-            </button>
-          ) : null}
-        </div>
-        {apiKey && keyDraft === null ? <p className="text-xs text-emerald-600">Key saved in this browser.</p> : null}
-      </section>
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        AI features run through Claude Code on this computer, using your Claude subscription. No API key needed: just
+        make sure you&apos;ve run <code>claude</code> once in a terminal and signed in.
+      </p>
 
       <section className="card space-y-3">
         <h2 className="font-semibold">{resume ? "Replace your base resume" : "Add your base resume"}</h2>
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          Upload your full, most complete resume. Claude reads it into a structured profile; every tailored resume is built
+          Upload your full, most complete resume. Claude reads it into a structured profile (this takes about a minute); every tailored resume is built
           only from these facts.
         </p>
         <form onSubmit={importResume} className="space-y-3">

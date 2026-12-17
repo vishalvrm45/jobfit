@@ -175,11 +175,7 @@ export default function JobPage() {
       {error ? (
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
           {error.msg}{" "}
-          {error.code === "missing_key" || error.code === "bad_key" ? (
-            <Link href="/profile" className="font-medium underline">
-              Go to Profile
-            </Link>
-          ) : null}
+
         </p>
       ) : null}
 
@@ -228,7 +224,7 @@ export default function JobPage() {
         />
         <div className="flex flex-wrap items-center gap-2">
           <button className="btn-primary" disabled={!resume || !!busy} onClick={() => run("generate")}>
-            {busy === "generate" ? "Writing… (about a minute)" : mine?.generated ? "Regenerate" : "Generate resume + cover letter"}
+            {busy === "generate" ? "Writing… (1–3 minutes)" : mine?.generated ? "Regenerate" : "Generate resume + cover letter"}
           </button>
           {mine?.generated ? (
             <>

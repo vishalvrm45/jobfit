@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse } from "@/lib/api";
-import { clientFor, extractJobFromPage } from "@/lib/claude";
+import { extractJobFromPage } from "@/lib/claude";
 import { fetchPublicPage, assertPublicUrl } from "@/lib/http";
 import { extractJobPosting, pageText } from "@/lib/jsonld";
 import { jobFromAtsUrl } from "@/lib/sources/ats";
@@ -9,7 +9,7 @@ import { htmlToText } from "@/lib/text";
 import type { Job } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const Body = z.union([
   z.object({ url: z.string().url().max(2000) }),
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
         "That page loads its content with JavaScript or requires sign-in, so it can't be read directly. Paste the job description text instead.",
       );
     }
-    const job = await extractJobFromPage(clientFor(req), { url: page.url, title, text });
+    const job = await extractJobFromPage({ url: page.url, title, text });
     return NextResponse.json({ job, method: "ai" });
   } catch (err) {
     return errorResponse(err);

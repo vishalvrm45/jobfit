@@ -3,12 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { Job, Resume, TrackedJob } from "./types";
 
 /**
- * Everything personal (resume, API key, tracker) lives only in this browser's
+ * Everything personal (resume, tracker, generated documents) lives only in this browser's
  * localStorage. Nothing is stored on the server.
  */
 export const KEYS = {
   resume: "jobfit.resume",
-  apiKey: "jobfit.apiKey",
   tracker: "jobfit.tracker",
   currentJob: "jobfit.currentJob",
   lastSearch: "jobfit.lastSearch",
@@ -68,7 +67,6 @@ export function useStored<T>(key: string, fallback: T): [T, (v: T | ((prev: T) =
 }
 
 export const useResume = () => useStored<Resume | null>(KEYS.resume, null);
-export const useApiKey = () => useStored<string>(KEYS.apiKey, "");
 export const useTracker = () => useStored<Record<string, TrackedJob>>(KEYS.tracker, {});
 
 export function openJob(job: Job) {

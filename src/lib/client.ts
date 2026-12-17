@@ -1,5 +1,4 @@
 "use client";
-import { KEYS, read } from "./storage";
 
 export class ApiError extends Error {
   constructor(
@@ -11,8 +10,7 @@ export class ApiError extends Error {
 }
 
 function headers(extra?: HeadersInit): HeadersInit {
-  const key = read<string>(KEYS.apiKey, "");
-  return { ...(key ? { "x-anthropic-key": key } : {}), ...extra };
+  return { ...extra };
 }
 
 async function handle<T>(res: Response): Promise<T> {
