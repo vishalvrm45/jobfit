@@ -5,7 +5,8 @@ Find jobs across public job boards and company career pages, then generate a **t
 **No API key needed.** The AI features run through [Claude Code](https://claude.com/claude-code) on your own computer, using your Claude subscription.
 
 - **One search, many sources.** Remotive, RemoteOK, Arbeitnow, Jobicy and (optionally) Adzuna, plus any company that hires through **Greenhouse, Lever, Ashby or Workable**. Results are deduplicated and sorted by relevance, fit or date.
-- **Bring your own job.** Paste a link to any careers page, or paste the description text for sites that block automated access (LinkedIn, Indeed, Naukri).
+- **LinkedIn, Naukri, Hirist and Indeed.** Buttons open your search on each site, and a **Send to JobFit** bookmark brings any job you're viewing there into JobFit with one click.
+- **Bring your own job.** Paste a link to any careers page, or paste the description text.
 - **Match score.** Every result gets a free keyword match score against your resume. Open a job for Claude's 0–100 fit analysis.
 - **Keyword gap report.** See which skills the job asks for that your resume doesn't show, ranked as required, preferred or nice-to-have, with honest advice on each.
 - **Tailored resume and cover letter.** Claude rewrites and reorders *your own* experience to fit the job description and exports clean, ATS-friendly PDFs. **It never invents employers, titles, dates, metrics or skills.**
@@ -70,9 +71,14 @@ Leave the keywords empty to list every opening at those companies.
 
 Server-side fetching only allows public `http(s)` addresses; private and internal IPs are refused, so a deployed instance can't be used to reach your internal network.
 
-## What's left out
+## LinkedIn, Naukri, Hirist and Indeed
 
-LinkedIn, Indeed, Glassdoor and Naukri are **not searched**. Their terms forbid scraping and they block automated access. Use their sites to find jobs and paste the description into JobFit to tailor your resume.
+These sites forbid automated scraping in their terms and actively block bots, so JobFit doesn't search them automatically. Instead it offers two things:
+
+1. **Also search on:** after a search, buttons open the same keywords and location on LinkedIn, Naukri, Hirist and Indeed.
+2. **Send to JobFit bookmark:** on the Search page, open *Send jobs from LinkedIn, Naukri, Hirist or any site* and drag the button to your bookmarks bar. While viewing any job page, click it: JobFit opens with that job, ready to analyze and tailor your resume for it.
+
+The bookmark only reads the page you're already viewing in your own browser. It uses the page's `JobPosting` markup when there is one (common on Naukri and company careers pages). Otherwise it sends the page text, or the text you've selected, and Claude picks out the job. It needs JobFit running locally.
 
 ## Running it for others
 
@@ -90,7 +96,8 @@ npm run build      # production build
 ```
 src/
   app/
-    page.tsx              search + import
+    page.tsx              search + import + Send to JobFit bookmark
+    capture/page.tsx      receives jobs sent by the bookmark
     job/page.tsx          analysis, generation, PDF download
     profile/page.tsx      base resume
     tracker/page.tsx      application tracker
@@ -100,6 +107,7 @@ src/
     sources/ats.ts        Greenhouse / Lever / Ashby / Workable adapters
     search.ts             fan-out, filtering, dedupe
     jsonld.ts             JobPosting extraction
+    external.ts           LinkedIn/Naukri/Hirist/Indeed links + bookmarklet
     claude.ts             all Claude calls (via the claude CLI)
     match.ts              local keyword match score
     http.ts               fetch helpers + SSRF guard

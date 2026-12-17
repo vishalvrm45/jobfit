@@ -12,18 +12,41 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const Body = z.union([
-  z.object({ url: z.string().url().max(2000) }),
+  // From the "Send to JobFit" bookmark: the page the user is viewing.
+  z.object({
+    capture: z.object({
+      url: z.string().url().max(4000),
+      title: z.string().max(1000),
+      jsonld: z.string().max(200_000).optional(),
+      text: z.string().max(100_000).optional(),
+    }),
+  }),
   z.object({
     text: z.string().min(50).max(100_000),
     title: z.string().max(300).optional(),
     company: z.string().max(300).optional(),
     url: z.string().max(2000).optional(),
   }),
+  z.object({ url: z.string().url().max(2000) }),
 ]);
 
 export async function POST(req: Request) {
   try {
     const body = Body.parse(await req.json());
+
+    // Sent from the bookmark: use the page's JobPosting markup, else have Claude read the page text.
+    if ("capture" in body) {
+      const { url, title, jsonld, text } = body.capture;
+      if (jsonld) {
+        const job = extractJobPosting(`<script type="application/ld+json">${jsonld}</script>`, url);
+        if (job) return NextResponse.json({ job, method: "json-ld" });
+      }
+      if (!text || text.trim().length < 200) {
+        throw new Error("Couldn't read a job on that page. Select the job description text, then click the bookmark again.");
+      }
+      const job = await extractJobFromPage({ url, title, text });
+      return NextResponse.json({ job, method: "ai" });
+    }
 
     // Pasted description: no fetching needed.
     if ("text" in body) {

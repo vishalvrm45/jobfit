@@ -80,3 +80,32 @@ describe("isPrivateIp", () => {
     expect(isPrivateIp("8.8.8.8")).toBe(false);
   });
 });
+
+import { bookmarkletCode, externalSearchLinks } from "@/lib/external";
+
+describe("externalSearchLinks", () => {
+  it("builds LinkedIn, Naukri, Hirist and Indeed searches", () => {
+    const links = Object.fromEntries(externalSearchLinks("Flutter Developer", "Noida").map((l) => [l.name, l.url]));
+    expect(links.LinkedIn).toBe("https://www.linkedin.com/jobs/search/?keywords=Flutter+Developer&location=Noida");
+    expect(links.Naukri).toBe("https://www.naukri.com/flutter-developer-jobs-in-noida?k=Flutter+Developer&l=Noida");
+    expect(links.Hirist).toBe("https://www.hirist.com/search/flutter-developer-noida");
+    expect(links.Indeed).toBe("https://in.indeed.com/jobs?q=Flutter+Developer&l=Noida");
+  });
+  it("uses remote filters", () => {
+    const li = externalSearchLinks("ios", "", true)[0].url;
+    expect(li).toContain("f_WT=2");
+  });
+  it("returns nothing without keywords", () => {
+    expect(externalSearchLinks("  ")).toEqual([]);
+  });
+});
+
+describe("bookmarkletCode", () => {
+  it("is a javascript: URL pointing at the capture page", () => {
+    const code = bookmarkletCode("http://localhost:3000");
+    expect(code.startsWith("javascript:")).toBe(true);
+    expect(code).toContain('"http://localhost:3000/capture"');
+    // The body must be valid JavaScript.
+    expect(() => new Function(code.slice("javascript:".length))).not.toThrow();
+  });
+});

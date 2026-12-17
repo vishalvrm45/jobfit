@@ -1,7 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { Bookmarklet } from "@/components/Bookmarklet";
 import { ScoreBadge } from "@/components/ScoreBadge";
+import { externalSearchLinks } from "@/lib/external";
 import { getJson, postJson } from "@/lib/client";
 import { timeAgo } from "@/lib/format";
 import { quickMatch } from "@/lib/match";
@@ -149,6 +151,8 @@ export default function SearchPage() {
 
       <ImportBox onJob={open} />
 
+      <Bookmarklet />
+
       {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p> : null}
 
       {scored ? (
@@ -164,6 +168,16 @@ export default function SearchPage() {
               <option value="date">Sort: newest</option>
             </select>
           </div>
+          {externalSearchLinks(q, location, remote).length ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-slate-500">Also search on:</span>
+              {externalSearchLinks(q, location, remote).map((l) => (
+                <a key={l.name} href={l.url} target="_blank" rel="noreferrer" className="btn-secondary !px-3 !py-1">
+                  {l.name} ↗
+                </a>
+              ))}
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-1.5 text-xs">
             {sources.map((s) => (
               <span key={s.source} className={`chip ${s.error ? "!bg-red-50 !text-red-700 dark:!bg-red-950 dark:!text-red-300" : ""}`} title={s.error}>
