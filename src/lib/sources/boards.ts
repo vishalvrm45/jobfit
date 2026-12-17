@@ -5,6 +5,7 @@
 import { fetchJson } from "../http";
 import { htmlToText } from "../text";
 import type { Job } from "../types";
+import { linkedin } from "./linkedin";
 
 export interface SearchQuery {
   q: string;
@@ -17,6 +18,8 @@ export interface BoardSource {
   name: string;
   homepage: string;
   enabled: () => boolean;
+  /** Source already filtered by keyword/location: skip JobFit's own text filters. */
+  prefiltered?: boolean;
   search: (query: SearchQuery) => Promise<Job[]>;
 }
 
@@ -235,4 +238,4 @@ const adzuna: BoardSource = {
   },
 };
 
-export const BOARD_SOURCES: BoardSource[] = [remotive, remoteok, arbeitnow, jobicy, adzuna];
+export const BOARD_SOURCES: BoardSource[] = [linkedin, remotive, remoteok, arbeitnow, jobicy, adzuna];

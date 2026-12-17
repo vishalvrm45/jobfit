@@ -48,6 +48,7 @@ Copy `.env.example` to `.env.local` if you need any of these:
 | `ADZUNA_COUNTRY` | Adzuna country code: `in`, `gb`, `us`, `de`, `au`, `ca`, … (default `in`). |
 | `CLAUDE_BIN` | Path to the `claude` command, if it isn't on your `PATH`. |
 | `CLAUDE_MODEL` | Model for `claude --model` (default `opus`, the latest Opus). |
+| `LINKEDIN_CLI_DIR`, `BUN_BIN`, `LINKEDIN_DEFAULT_LOCATION`, `LINKEDIN_LIMIT` | Optional LinkedIn source; see below. |
 
 ## Searching company career pages
 
@@ -80,6 +81,18 @@ These sites forbid automated scraping in their terms and actively block bots, so
 
 The bookmark only reads the page you're already viewing in your own browser. It uses the page's `JobPosting` markup when there is one (common on Naukri and company careers pages). Otherwise it sends the page text, or the text you've selected, and Claude picks out the job. It needs JobFit running locally.
 
+### Optional: LinkedIn results in search (off by default)
+
+If you already have a LinkedIn job-search CLI on your machine, for example the `linkedin-search` skill from the ai-job-search framework, JobFit can call it and show LinkedIn jobs alongside the other sources. JobFit doesn't scrape LinkedIn itself. Add this to `.env.local`:
+
+```bash
+LINKEDIN_CLI_DIR=/path/to/ai-job-search/.agents/skills/linkedin-search/cli
+BUN_BIN=/path/to/bun            # if bun isn't on PATH
+LINKEDIN_DEFAULT_LOCATION=India # used when you leave Location empty
+```
+
+Each search makes up to 3 requests (10 results each). A job's full description is fetched only when you open it. **Automated access is against LinkedIn's Terms of Service:** use this only for your own job search, keep volume low, and use it at your own risk.
+
 ## Running it for others
 
 JobFit is meant to run **locally**: the AI features use the Claude Code login on the machine running the server. Don't host it publicly, because every visitor's requests would run on your Claude account. Anyone who wants to use it should clone the repo and run it with their own Claude Code login.
@@ -105,6 +118,7 @@ src/
   lib/
     sources/boards.ts     job board adapters
     sources/ats.ts        Greenhouse / Lever / Ashby / Workable adapters
+    sources/linkedin.ts   optional adapter for a local LinkedIn CLI
     search.ts             fan-out, filtering, dedupe
     jsonld.ts             JobPosting extraction
     external.ts           LinkedIn/Naukri/Hirist/Indeed links + bookmarklet

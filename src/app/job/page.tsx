@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ResumePreview } from "@/components/ResumePreview";
 import { ScoreBadge } from "@/components/ScoreBadge";
-import { ApiError, postJson } from "@/lib/client";
+import { ApiError, getJson, postJson } from "@/lib/client";
 import { timeAgo } from "@/lib/format";
 import { quickMatch } from "@/lib/match";
 import { KEYS, useResume, useStored, useTracker } from "@/lib/storage";
@@ -19,7 +19,7 @@ interface JobWork {
 const MAX_SAVED = 40;
 
 export default function JobPage() {
-  const [job, , loaded] = useStored<Job | null>(KEYS.currentJob, null);
+  const [job, setJob, loaded] = useStored<Job | null>(KEYS.currentJob, null);
   const [resume] = useResume();
   const [tracker, setTracker] = useTracker();
   const [work, setWork] = useStored<Record<string, JobWork>>(KEYS.generated, {});
@@ -34,6 +34,27 @@ export default function JobPage() {
   const tracked = job ? tracker[job.id] : undefined;
 
   useEffect(() => setError(null), [job?.id]);
+
+  // Some sources (LinkedIn) list jobs without a description: fetch it when the job is opened.
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  useEffect(() => {
+    if (!job || job.description || !job.id.startsWith("linkedin:")) return;
+    let cancelled = false;
+    setLoadingDetail(true);
+    getJson<{ job: Job }>(`/api/job-detail?id=${encodeURIComponent(job.id)}`)
+      .then(({ job: full }) => {
+        if (cancelled) return;
+        const merged = { ...job, ...full, url: job.url || full.url, postedAt: job.postedAt ?? full.postedAt };
+        setJob(merged);
+        setTracker((prev) => (prev[job.id] ? { ...prev, [job.id]: { ...prev[job.id], job: merged } } : prev));
+      })
+      .catch((err) => !cancelled && setError({ msg: `Couldn't load the full description: ${err instanceof Error ? err.message : err}` }))
+      .finally(() => !cancelled && setLoadingDetail(false));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job?.id, job?.description]);
 
   if (!loaded) return null;
   if (!job) {
@@ -184,7 +205,7 @@ export default function JobPage() {
         <section className="space-y-3">
           <div className="flex items-center gap-2">
             <h2 className="font-semibold">Fit and keyword gaps</h2>
-            <button className="btn-secondary ml-auto" disabled={!resume || !!busy} onClick={() => run("analyze")}>
+            <button className="btn-secondary ml-auto" disabled={!resume || !!busy || loadingDetail} onClick={() => run("analyze")}>
               {busy === "analyze" ? "Analyzing…" : mine?.analysis ? "Re-analyze" : "Analyze fit"}
             </button>
           </div>
@@ -202,7 +223,11 @@ export default function JobPage() {
         <section className="space-y-2">
           <h2 className="font-semibold">Job description</h2>
           <div className="card whitespace-pre-line text-sm leading-relaxed">
-            {longDesc && !showFull ? `${desc.slice(0, 1800)}…` : desc || "No description available. Open the original posting."}
+            {loadingDetail
+              ? "Loading the full description…"
+              : longDesc && !showFull
+                ? `${desc.slice(0, 1800)}…`
+                : desc || "No description available. Open the original posting."}
             {longDesc ? (
               <button className="mt-2 block text-indigo-600 hover:underline" onClick={() => setShowFull((v) => !v)}>
                 {showFull ? "Show less" : "Show full description"}
@@ -223,7 +248,7 @@ export default function JobPage() {
           onChange={(e) => setInstructions(e.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button className="btn-primary" disabled={!resume || !!busy} onClick={() => run("generate")}>
+          <button className="btn-primary" disabled={!resume || !!busy || loadingDetail} onClick={() => run("generate")}>
             {busy === "generate" ? "Writing… (1–3 minutes)" : mine?.generated ? "Regenerate" : "Generate resume + cover letter"}
           </button>
           {mine?.generated ? (

@@ -72,8 +72,10 @@ export async function searchJobs(
       return;
     }
     const isCompany = i >= boards.length;
+    const prefiltered = !isCompany && boards[i].prefiltered;
     const kept = res.value.filter(
       (j) =>
+        prefiltered ||
         // For a named company, list all its jobs when there's no keyword.
         (isCompany && !query.q.trim() ? true : matchesQuery(j, query.q)) &&
         matchesLocation(j, query.location) &&
